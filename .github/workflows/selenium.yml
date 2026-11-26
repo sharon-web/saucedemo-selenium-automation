@@ -1,0 +1,111 @@
+name: Selenium E2E Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: selenium-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: test (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Run Selenium tests (${{ matrix.browser }}, headless)
+        run: ./mvnw -B test -Dbrowser=${{ matrix.browser }} -Dheadless=true
+
+      - name: Add environment details to the report
+        if: always()
+        run: |
+          mkdir -p target/allure-results
+          cat > target/allure-results/environment.properties <<EOF
+          Browser=${{ matrix.browser }}
+          Base.URL=https://www.saucedemo.com
+          Java=21
+          OS=ubuntu-latest
+          EOF
+
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-${{ matrix.browser }}
+          path: target/allure-results
+          retention-days: 14
+
+  report:
+    needs: test
+    if: always() && needs.test.result != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Download Allure results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: allure-results-*
+
+      - name: Build Allure reports
+        run: |
+          mkdir -p site
+          cp report-site/index.html site/
+          for browser in chrome firefox; do
+            npx --yes allure-commandline@2.46.2 generate "allure-results-$browser" -o "site/$browser" --clean
+          done
+
+      - name: Upload Allure HTML reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: site
+          retention-days: 14
+
+      - name: Package reports for GitHub Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish-report:
+    needs: report
+    if: always() && needs.report.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy reports to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

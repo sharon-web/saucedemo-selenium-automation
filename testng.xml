@@ -1,0 +1,13 @@
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="SauceDemo Selenium Suite" parallel="methods" thread-count="3">
+    <test name="Sign In">
+        <classes>
+            <class name="com.saucedemo.tests.LoginTest"/>
+        </classes>
+    </test>
+    <test name="Products Page">
+        <classes>
+            <class name="com.saucedemo.tests.ProductsTest"/>
+        </classes>
+    </test>
+</suite>
